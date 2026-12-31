@@ -1,5 +1,5 @@
 import net from "node:net";
-import type { OccupiedPort, ScanRange, ScanResult } from "../shared/types.js";
+import type { OccupiedPort, SavedPortStatus, ScanRange, ScanResult } from "../shared/types.js";
 import { LOOPBACK_HOST } from "./loopback.js";
 
 export type ProbeResult = "closed" | "listener" | "foreign";
@@ -34,11 +34,13 @@ export function probePort(port: number, timeoutMs = 800): Promise<ProbeResult> {
   });
 }
 
-export async function scanPorts(range: ScanRange): Promise<ScanResult> {
-  const ports = Array.from({ length: range.end - range.start + 1 }, (_, i) => range.start + i);
-  const probes = await Promise.all(ports.map(async (port) => ({ port, result: await probePort(port) })));
-  const occupied: OccupiedPort[] = probes
-    .filter((probe) => probe.result !== "closed")
-    .map((probe) => ({ port: probe.port, kind: probe.result as OccupiedPort["kind"] }));
-  return { range, ports: occupied, scannedAt: new Date().toISOString() };
+export async function scanPorts(range: ScanRange, savedPorts: readonly number[] = []): Promise<ScanResult> {
+  const rangePorts = Array.from({ length: range.end - range.start + 1 }, (_, i) => range.start + i);
+  const unique = [...new Set([...rangePorts, ...savedPorts])];
+  const results = new Map(await Promise.all(unique.map(async (port) => [port, await probePort(port)] as const)));
+  const occupied: OccupiedPort[] = rangePorts
+    .filter((port) => results.get(port) !== "closed")
+    .map((port) => ({ port, kind: results.get(port) as OccupiedPort["kind"] }));
+  const saved: SavedPortStatus[] = savedPorts.map((port) => ({ port, kind: results.get(port)! }));
+  return { range, ports: occupied, saved, scannedAt: new Date().toISOString() };
 }

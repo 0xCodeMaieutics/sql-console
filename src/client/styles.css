@@ -242,6 +242,16 @@ a.port-row:hover {
   opacity: 0.55;
 }
 
+.saved-port {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.saved-port .port-row {
+  flex: 1;
+}
+
 .port {
   font-family: var(--mono);
   min-width: 140px;

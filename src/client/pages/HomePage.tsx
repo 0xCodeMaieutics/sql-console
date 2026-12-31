@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api, savedPorts as savedPortsStore } from "../api";
+import type { SavedPortStatus } from "../../shared/types";
 import { useAsync } from "../hooks";
 
 export function HomePage() {
@@ -18,9 +19,16 @@ export function HomePage() {
 
 function ListenersView() {
   const [settings, reloadSettings] = useAsync(() => api.settings(), []);
-  const [scan, rescan] = useAsync(() => api.scan(), []);
+  const [savedPorts, setSavedPorts] = useState(savedPortsStore.get);
+  const [scan, rescan] = useAsync(() => api.scan(savedPorts), [savedPorts.join(",")]);
   const [editing, setEditing] = useState(false);
   const range = settings.data?.scanRange;
+  const rangePorts = scan.data?.ports.filter(({ port }) => !savedPorts.includes(port)) ?? [];
+
+  const updateSavedPorts = (ports: number[]) => {
+    savedPortsStore.set(ports);
+    setSavedPorts(ports);
+  };
 
   return (
     <section className="card">
@@ -53,13 +61,29 @@ function ListenersView() {
         />
       )}
 
+      <AddPortForm saved={savedPorts} onAdd={(port) => updateSavedPorts([...savedPorts, port])} />
+
       {scan.status === "error" && <p className="error">{scan.error.message}</p>}
-      {scan.data && scan.data.ports.length === 0 && (
-        <p className="empty">Nothing is listening in this range.</p>
+      {savedPorts.length > 0 && (
+        <>
+          <h3>Saved ports</h3>
+          <ul className="port-list">
+            {savedPorts.map((port) => (
+              <SavedPortRow
+                key={port}
+                port={port}
+                kind={scan.data?.saved.find((s) => s.port === port)?.kind}
+                onRemove={() => updateSavedPorts(savedPorts.filter((p) => p !== port))}
+              />
+            ))}
+          </ul>
+          <h3>In scan range</h3>
+        </>
       )}
-      {scan.data && scan.data.ports.length > 0 && (
+      {scan.data && rangePorts.length === 0 && <p className="empty">Nothing is listening in this range.</p>}
+      {scan.data && rangePorts.length > 0 && (
         <ul className="port-list">
-          {scan.data.ports.map(({ port, kind }) =>
+          {rangePorts.map(({ port, kind }) =>
             kind === "listener" ? (
               <li key={port}>
                 <Link className="port-row" to={`/pg/${port}`}>
@@ -80,6 +104,74 @@ function ListenersView() {
         </ul>
       )}
     </section>
+  );
+}
+
+function AddPortForm({ saved, onAdd }: { saved: number[]; onAdd: (port: number) => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string>();
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const port = Number(value);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return setError("Port must be 1–65535");
+    if (saved.includes(port)) return setError(`localhost:${port} is already saved`);
+    onAdd(port);
+    setValue("");
+    setError(undefined);
+  };
+
+  return (
+    <form className="inline-form" onSubmit={submit}>
+      <label>
+        Add port
+        <input
+          type="number"
+          placeholder="54322"
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setError(undefined);
+          }}
+          min={1}
+          max={65535}
+        />
+      </label>
+      <button type="submit" className="secondary" disabled={value.trim() === ""}>
+        Save port
+      </button>
+      {error && <span className="error">{error}</span>}
+    </form>
+  );
+}
+
+function SavedPortRow({ port, kind, onRemove }: { port: number; kind?: SavedPortStatus["kind"]; onRemove: () => void }) {
+  const remove = (
+    <button className="icon" title="Remove saved port" onClick={onRemove}>
+      ×
+    </button>
+  );
+  if (kind === "listener") {
+    return (
+      <li className="saved-port">
+        <Link className="port-row" to={`/pg/${port}`}>
+          <span className="port">localhost:{port}</span>
+          <span className="badge pg">PostgreSQL</span>
+          <span className="open">Open →</span>
+        </Link>
+        {remove}
+      </li>
+    );
+  }
+  const label = kind === undefined ? "Checking…" : kind === "closed" ? "Nothing listening" : "In use, not PostgreSQL";
+  return (
+    <li className="saved-port">
+      <div className="port-row foreign">
+        <span className="port">localhost:{port}</span>
+        <span className="badge">{label}</span>
+      </div>
+      {remove}
+    </li>
   );
 }
 

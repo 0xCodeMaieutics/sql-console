@@ -10,6 +10,7 @@ import {
   type PgLogin,
   type RowFilter,
   type ScanRange,
+  type ScanResult,
   type Settings,
   type Target,
   type UpdatedRow,
@@ -22,6 +23,9 @@ import { SessionRegistry } from "../core/registry.js";
 import { scanPorts } from "../core/scan.js";
 import { resolveSqlitePath } from "../core/sqlite.js";
 import type { Store } from "../core/store.js";
+
+/** Ports the client saved outside the scan range; capped so a request can't trigger a huge probe. */
+const MAX_SAVED_PORTS = 50;
 
 function hostnameOf(hostHeader: string): string {
   if (hostHeader.startsWith("[")) return hostHeader.slice(0, hostHeader.indexOf("]") + 1);
@@ -131,7 +135,12 @@ export function createApi(store: Store, history: RunHistory, sessions = new Sess
     return c.json<Settings>({ scanRange: store.setScanRange(body.scanRange) });
   });
 
-  api.get("/scan", async (c) => c.json(await scanPorts(store.scanRange)));
+  api.get("/scan", async (c) => {
+    const raw = c.req.query("ports")?.split(",").filter((part) => part.trim() !== "") ?? [];
+    if (raw.length > MAX_SAVED_PORTS) throw new UserError(`At most ${MAX_SAVED_PORTS} saved ports can be probed`);
+    const saved = [...new Set(raw.map((part) => parsePort(part.trim())))];
+    return c.json<ScanResult>(await scanPorts(store.scanRange, saved));
+  });
 
   api.get("/pg/:port/login", (c) => {
     const port = parsePort(c.req.param("port"));
