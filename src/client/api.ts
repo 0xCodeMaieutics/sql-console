@@ -60,7 +60,8 @@ function filtersQuery(filters: RowFilter[]): Record<string, string> {
 export const api = {
   settings: () => request<Settings>("/settings"),
   saveScanRange: (scanRange: ScanRange) => request<Settings>("/settings", { method: "PUT", body: { scanRange } }),
-  scan: () => request<ScanResult>("/scan"),
+  scan: (savedPorts: readonly number[] = []) =>
+    request<ScanResult>(savedPorts.length > 0 ? `/scan?${new URLSearchParams({ ports: savedPorts.join(",") })}` : "/scan"),
 
   login: (port: number) => request<LoginInfo>(`/pg/${port}/login`),
   saveLogin: (port: number, login: PgLogin) =>
@@ -105,4 +106,21 @@ const lastDatabaseKey = (port: number) => `sql-console:last-database:${port}`;
 export const lastDatabase = {
   get: (port: number) => localStorage.getItem(lastDatabaseKey(port)) ?? undefined,
   set: (port: number, database: string) => localStorage.setItem(lastDatabaseKey(port), database),
+};
+
+const SAVED_PORTS_KEY = "sql-console:saved-ports";
+
+function readSavedPorts(): number[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(SAVED_PORTS_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((p): p is number => Number.isInteger(p) && p >= 1 && p <= 65535) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Ports the user added by hand (e.g. 54322); kept in this browser and probed on every scan. */
+export const savedPorts = {
+  get: readSavedPorts,
+  set: (ports: readonly number[]) => localStorage.setItem(SAVED_PORTS_KEY, JSON.stringify(ports)),
 };

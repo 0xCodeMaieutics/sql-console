@@ -2,9 +2,13 @@ export type ScanRange = { start: number; end: number };
 
 export type OccupiedPort = { port: number; kind: "listener" | "foreign" };
 
+/** A port the user saved explicitly; probed on every scan, even outside the scan range. */
+export type SavedPortStatus = { port: number; kind: OccupiedPort["kind"] | "closed" };
+
 export type ScanResult = {
   range: ScanRange;
   ports: OccupiedPort[];
+  saved: SavedPortStatus[];
   scannedAt: string;
 };
 
